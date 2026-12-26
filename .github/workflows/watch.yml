@@ -38,6 +38,7 @@ jobs:
         run: python3 ci/discover.py
 
   release:
+    name: 'OpenResty ${{ matrix.target.tag }}'
     needs: discover
     if: needs.discover.outputs.targets != '[]'
     permissions:

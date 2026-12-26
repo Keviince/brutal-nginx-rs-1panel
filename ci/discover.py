@@ -51,10 +51,14 @@ def plan(rows, existing, requested=""):
     found = False
     for row in rows:
         tag = row["name"]
-        if not TAG.fullmatch(tag) or (requested and tag != requested):
+        if (requested and tag != requested) or tag == "latest":
             continue
         pushed = row.get("tag_last_pushed") or row["last_updated"]
         if not requested and tag != FIRST and pushed[:10] < SINCE:
+            continue
+        if not TAG.fullmatch(tag):
+            if not tag.endswith(("-amd64", "-arm64")):
+                print(f"::warning::Unrecognized 1Panel tag, check naming convention: {tag}")
             continue
         found = True
         digests = {img["architecture"]: img["digest"] for img in row["images"]
@@ -84,4 +88,4 @@ if __name__ == "__main__":
         with open(output, "a", encoding="utf-8") as f:
             print("targets=" + json.dumps(targets, separators=(",", ":")), file=f)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-            print("待构建版本：" + ("、".join(t["tag"] for t in targets) or "无"), file=f)
+            print("待构建版本为 " + ("、".join(t["tag"] for t in targets) or "无"), file=f)
