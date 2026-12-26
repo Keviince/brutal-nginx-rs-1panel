@@ -1,0 +1,96 @@
+name: Build and verify
+on:
+  workflow_call:
+    inputs:
+      tag:     {required: true, type: string}
+      release: {required: true, type: string}
+      module:  {required: true, type: string}
+      amd64:   {required: true, type: string}
+      arm64:   {required: true, type: string}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: '${{ inputs.tag }} / ${{ matrix.arch }}'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            build-essential ca-certificates curl git libclang-dev clang libpcre2-dev \
+            libssl-dev zlib1g-dev libreadline-dev libxslt1-dev libgd-dev libgeoip-dev \
+            perl pkg-config gnupg
+          rustup default stable
+      - name: Compile and test with the target image
+        env:
+          TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ inputs[matrix.arch] }}
+          MODULE_SHA: ${{ inputs.module }}
+        run: bash ci/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: '${{ inputs.release }}-${{ matrix.arch }}'
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '${{ inputs.release }}-*'
+          merge-multiple: true
+          path: dist
+      - name: Publish both verified packages to this private repository
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE: ${{ inputs.release }}
+          TAG: ${{ inputs.tag }}
+          MODULE_SHA: ${{ inputs.module }}
+          AMD64: ${{ inputs.amd64 }}
+          ARM64: ${{ inputs.arm64 }}
+        run: |
+          set -euo pipefail
+          files=("brutal-$TAG-linux-amd64.tar.gz" "brutal-$TAG-linux-arm64.tar.gz")
+          sha256sum -- "${files[@]}" > SHA256SUMS
+          cat > release.md <<EOF
+          适用于 [1panel/openresty:$TAG](https://hub.docker.com/r/1panel/openresty/tags?name=$TAG)。两个平台均已在对应的原版镜像中通过 HTTP 和 stream 模块加载及配置测试。
+
+          - linux/amd64 (x86_64) — $AMD64
+          - linux/arm64 (aarch64) — $ARM64
+          - [brutal-nginx-rs 源码](https://github.com/plusls/brutal-nginx-rs/commit/$MODULE_SHA)
+
+          请选择与 CPU 架构匹配的压缩包。宿主机仍需支持 TCP Brutal。安装说明见仓库 README。
+          EOF
+          if draft=$(gh release view "$RELEASE" --json isDraft --jq .isDraft); then
+            if [[ $draft == false ]]; then exit 0; fi
+          else
+            gh release create "$RELEASE" --draft --target "$GITHUB_SHA" \
+              --title "1Panel OpenResty $TAG" --notes-file release.md
+          fi
+          gh release upload "$RELEASE" "${files[@]}" SHA256SUMS --clobber
+          gh release edit "$RELEASE" --draft=false

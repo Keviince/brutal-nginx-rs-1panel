@@ -1,0 +1,56 @@
+name: 1Panel OpenResty
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  push:
+    branches: [main]
+    paths: ['ci/**', '.github/workflows/**']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '完整镜像标签（留空自动检测），例如 1.31.9.1-2-1-noble'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 1panel-openresty
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    outputs:
+      targets: ${{ steps.detect.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s ci
+      - id: detect
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/discover.py
+
+  release:
+    needs: discover
+    if: needs.discover.outputs.targets != '[]'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        target: ${{ fromJSON(needs.discover.outputs.targets) }}
+    uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ matrix.target.tag }}
+      release: ${{ matrix.target.release }}
+      module: ${{ matrix.target.module }}
+      amd64: ${{ matrix.target.amd64 }}
+      arm64: ${{ matrix.target.arm64 }}
