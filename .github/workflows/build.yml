@@ -63,7 +63,7 @@ jobs:
           pattern: '${{ inputs.release }}-*'
           merge-multiple: true
           path: dist
-      - name: Publish both verified packages to this private repository
+      - name: Publish both verified packages to GitHub Releases
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}

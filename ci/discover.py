@@ -36,7 +36,7 @@ def hub_tags():
 
 
 def published():
-    # Read private releases with the job token. Never send it to Docker Hub.
+    # Use the job token for the GitHub Releases API only.
     query = '.[] | select(.draft == false) | .tag_name'
     return set(subprocess.check_output([
         "gh", "api", "--paginate", "repos/{owner}/{repo}/releases?per_page=100",
@@ -79,7 +79,7 @@ def plan(rows, existing, requested=""):
 
 
 if __name__ == "__main__":
-    # Outside CI this prints the candidates without accessing a private repository.
+    # Outside CI, print all candidates without querying GitHub Releases.
     output = os.environ.get("GITHUB_OUTPUT")
     targets = plan(hub_tags(), published() if output else set(),
                    os.environ.get("REQUESTED_TAG", "").strip())
